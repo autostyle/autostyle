@@ -23,6 +23,7 @@ import com.github.autostyle.Provisioner;
 import java.io.IOException;
 import java.io.Serializable;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -78,6 +79,37 @@ public class KtLintStep {
     return DEFAULT_VERSION;
   }
 
+  private static void initializeJavaVersion(ClassLoader classLoader) throws ReflectiveOperationException {
+    Runtime.Version runtime = Runtime.version();
+    if (runtime.feature() < 25) {
+      return;
+    }
+    Class<?> javaVersion;
+    try {
+      javaVersion = classLoader.loadClass("org.jetbrains.kotlin.com.intellij.util.lang.JavaVersion");
+    } catch (ClassNotFoundException e) {
+      return;
+    }
+    synchronized (javaVersion) {
+      try {
+        javaVersion.getMethod("current").invoke(null);
+      } catch (InvocationTargetException e) {
+        Throwable cause = e.getCause();
+        if (!(cause instanceof IllegalArgumentException)
+            || !Objects.equals(cause.getMessage(), System.getProperty("java.version"))) {
+          throw e;
+        }
+        // Older IntelliJ parsers reject feature versions 25 and higher. Seed their classloader-local cache.
+        Object version = javaVersion.getMethod("compose", int.class, int.class, int.class, int.class, boolean.class)
+            .invoke(null, runtime.feature(), runtime.interim(), runtime.update(),
+                runtime.build().orElse(0), runtime.pre().isPresent());
+        Field current = javaVersion.getDeclaredField("current");
+        current.setAccessible(true);
+        current.set(null, version);
+      }
+    }
+  }
+
   static final class State implements Serializable {
     private static final long serialVersionUID = 1L;
 
@@ -108,6 +140,7 @@ public class KtLintStep {
 
     FormatterFunc createFormat() throws Exception {
       ClassLoader classLoader = jarState.getClassLoader();
+      initializeJavaVersion(classLoader);
 
       // String KtLint::format(String input, Iterable<RuleSet> rules, Function2 errorCallback)
 
