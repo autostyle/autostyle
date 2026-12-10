@@ -93,6 +93,26 @@ public class KotlinGradleExtensionTest extends GradleIntegrationTest {
   }
 
   @Test
+  public void ruleEngineRerunsWhenEditorConfigChanges() throws IOException {
+    setFile("build.gradle").toLines(
+        "plugins { id 'com.github.autostyle' }",
+        "repositories { mavenCentral() }",
+        "autostyle {",
+        "    kotlinGradle { ktlint('2.0.0') }",
+        "}");
+    setFile("configuration.gradle.kts").toContent("if (true) {\n    println(1)\n}\n");
+    setFile(".editorconfig").toContent("root = true\n[*.kts]\nindent_size = 2\n");
+
+    gradleRunner().withArguments("--quiet", "autostyleApply").build();
+    assertFile("configuration.gradle.kts").hasContent("if (true) {\n  println(1)\n}\n");
+
+    setFile(".editorconfig").toContent("root = true\n[*.kts]\nindent_size = 4\n");
+
+    gradleRunner().withArguments("--quiet", "autostyleApply").build();
+    assertFile("configuration.gradle.kts").hasContent("if (true) {\n    println(1)\n}\n");
+  }
+
+  @Test
   public void integration_lint_script_files_without_top_level_declaration() throws IOException {
     setFile("build.gradle").toLines(
         "plugins {",

@@ -59,6 +59,10 @@ abstract class AutostyleTask @Inject constructor(
     @get:PathSensitive(PathSensitivity.RELATIVE)
     val sourceFiles: ConfigurableFileCollection = project.files()
 
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.ABSOLUTE)
+    val editorConfigFiles: ConfigurableFileCollection = project.files()
+
     fun addStep(step: FormatterStep) = steps.add(step)
 
     @OutputDirectory

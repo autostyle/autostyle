@@ -360,6 +360,31 @@ autostyle {
 }
 ```
 
+Autostyle uses ktlint 0.36.0 when you omit the version. To opt in to the ktlint
+2.x rule engine, pass the version in either `kotlin` or `kotlinGradle`:
+
+```gradle
+autostyle {
+  kotlinGradle {
+    ktlint('2.0.0')
+  }
+}
+```
+
+The 2.x formatter reads `.editorconfig` for each source file. Settings passed
+through `userData` override that file's settings. For example, use
+`ktlint_standard_import-ordering = disabled` in `.editorconfig` or pass
+`userData(['ktlint_standard_import-ordering': 'disabled'])`. Autostyle also
+translates a comma-separated `disabled_rules` list in `userData` to per-rule
+settings. Individual rule settings in `userData` take precedence over the list.
+Formatting fails if the selected rules still report violations after autocorrection.
+Review the output for existing files when changing ktlint versions because the
+rules and their defaults can change.
+
+You can also select ktlint 0.46.x or 0.47.x explicitly. Those versions use
+`userData` for EditorConfig overrides, including `indent_size` and
+`disabled_rules`.
+
 <a name="sql-dbeaver"></a>
 
 ## Applying [DBeaver](https://dbeaver.jkiss.org/) to SQL scripts

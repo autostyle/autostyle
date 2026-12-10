@@ -26,8 +26,8 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-import java.lang.reflect.Proxy;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -79,6 +79,11 @@ public class KtLintStep {
     return DEFAULT_VERSION;
   }
 
+  /** Returns whether this version reads EditorConfig files associated with the formatted source. */
+  public static boolean usesEditorConfig(String version) {
+    return version.startsWith("2.");
+  }
+
   private static void initializeJavaVersion(ClassLoader classLoader) throws ReflectiveOperationException {
     Runtime.Version runtime = Runtime.version();
     if (runtime.feature() < 25) {
@@ -120,27 +125,39 @@ public class KtLintStep {
     final JarState jarState;
     private final TreeMap<String, String> userData;
     private final boolean useParams;
+    private final int minorVersion;
+    private final boolean useRuleEngine;
 
     State(String version, Provisioner provisioner, boolean isScript, Map<String, String> userData) throws IOException {
       this.userData = new TreeMap<>(userData);
       String coordinate;
       Matcher matcher = VERSION_MATCHER.matcher(version);
-      boolean matches = matcher.matches();
-      if (matches && Integer.parseInt(matcher.group(1)) < 32) {
+      this.minorVersion = matcher.matches() ? Integer.parseInt(matcher.group(1)) : -1;
+      this.useRuleEngine = usesEditorConfig(version);
+      if (minorVersion >= 0 && minorVersion < 32) {
         coordinate = MAVEN_COORDINATE_PRE_0_32;
         this.pkg = PACKAGE_PRE_0_32;
       } else {
         coordinate = MAVEN_COORDINATE;
         this.pkg = PACKAGE;
       }
-      this.useParams = matches && Integer.parseInt(matcher.group(1)) >= 34;
-      this.jarState = JarState.from(coordinate + version, provisioner);
+      this.useParams = minorVersion >= 34;
+      this.jarState = useRuleEngine
+          ? JarState.from(List.of("io.github.ktlint.core:ktlint-rule-engine:" + version,
+              "io.github.ktlint.core:ktlint-ruleset-standard:" + version), provisioner)
+          : JarState.from(coordinate + version, provisioner);
       this.isScript = isScript;
     }
 
     FormatterFunc createFormat() throws Exception {
       ClassLoader classLoader = jarState.getClassLoader();
+      if (useRuleEngine) {
+        return KtLintRuleEngineAdapter.create(classLoader, isScript, userData);
+      }
       initializeJavaVersion(classLoader);
+      if (minorVersion == 46 || minorVersion == 47) {
+        return KtLintExperimentalAdapter.create(classLoader, minorVersion == 47, isScript, userData);
+      }
 
       // String KtLint::format(String input, Iterable<RuleSet> rules, Function2 errorCallback)
 
@@ -151,22 +168,8 @@ public class KtLintStep {
 
       // next, we create an error callback which throws an assertion error when the format is bad
       Class<?> function2Interface = classLoader.loadClass("kotlin.jvm.functions.Function2");
-      Class<?> lintErrorClass = classLoader.loadClass(pkg + ".ktlint.core.LintError");
-      Method detailGetter = lintErrorClass.getMethod("getDetail");
-      Method lineGetter = lintErrorClass.getMethod("getLine");
-      Method colGetter = lintErrorClass.getMethod("getCol");
-      Object formatterCallback = Proxy.newProxyInstance(classLoader, new Class[]{function2Interface},
-          (proxy, method, args) -> {
-            Object lintError = args[0]; //ktlint.core.LintError
-            boolean corrected = (Boolean) args[1];
-            if (!corrected) {
-              String detail = (String) detailGetter.invoke(lintError);
-              int line = (Integer) lineGetter.invoke(lintError);
-              int col = (Integer) colGetter.invoke(lintError);
-              throw new AssertionError("Error on line: " + line + ", column: " + col + "\n" + detail);
-            }
-            return null;
-          });
+      Object formatterCallback = new KtLintReflection(classLoader)
+          .formatCallback(function2Interface, pkg + ".ktlint.core.LintError");
 
       // grab the KtLint singleton
       Class<?> ktlintClass = classLoader.loadClass(pkg + ".ktlint.core.KtLint");
