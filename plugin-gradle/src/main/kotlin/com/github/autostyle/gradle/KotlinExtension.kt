@@ -25,12 +25,14 @@ import org.gradle.api.Project
 import org.gradle.api.plugins.JavaPluginExtension
 import org.gradle.kotlin.dsl.findByType
 import org.gradle.kotlin.dsl.mapProperty
+import java.io.File
 import javax.inject.Inject
 
 open class KotlinExtension @Inject constructor(name: String, root: AutostyleExtension) :
     BaseFormatExtension(name, root) {
 
     private var forScript = false
+    private var useEditorConfig = false
 
     internal fun kotlinDefaults() {
         filter.include("**/*.kt", "**/*.kts")
@@ -58,6 +60,23 @@ open class KotlinExtension @Inject constructor(name: String, root: AutostyleExte
         KotlinFormatConfig(version, root.project, forScript).also {
             action?.execute(it)
             addStep(it.createStep())
+        }
+        useEditorConfig = useEditorConfig || KtLintStep.usesEditorConfig(version)
+    }
+
+    internal override fun configureTask(task: AutostyleTask) {
+        super.configureTask(task)
+        if (useEditorConfig) {
+            task.editorConfigFiles.from(task.sourceFiles.elements.map { sources ->
+                sources.asSequence()
+                    .map { it.asFile.parentFile }
+                    .distinct()
+                    .flatMap { dir -> generateSequence(dir) { it.parentFile } }
+                    .distinct()
+                    .map { it.resolve(".editorconfig") }
+                    .filter(File::isFile)
+                    .toList()
+            })
         }
     }
 

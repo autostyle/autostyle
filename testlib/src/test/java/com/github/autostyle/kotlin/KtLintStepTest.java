@@ -15,12 +15,21 @@
  */
 package com.github.autostyle.kotlin;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.github.autostyle.FormatterStep;
 import com.github.autostyle.ResourceHarness;
 import com.github.autostyle.SerializableEqualityTester;
 import com.github.autostyle.StepHarness;
 import com.github.autostyle.TestProvisioner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.io.File;
+import java.nio.file.Files;
+import java.util.Map;
 
 public class KtLintStepTest extends ResourceHarness {
   @Test
@@ -66,6 +75,43 @@ public class KtLintStepTest extends ResourceHarness {
           assertion.hasMessage("Error on line: 1, column: 1\n" +
               "Wildcard import");
         });
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0.46.0", "0.46.1", "0.47.0", "0.47.1", "2.0.0"})
+  public void formatsKotlinWithDisabledRule(String version) throws Throwable {
+    FormatterStep step = KtLintStep.create(version, TestProvisioner.mavenCentral(),
+        Map.of("disabled_rules", "no-wildcard-imports"));
+    StepHarness.forStep(step).test(
+        "import java.time.*\n\nval today=LocalDate.now()\n",
+        "import java.time.*\n\nval today = LocalDate.now()\n");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"0.46.1", "0.47.1", "2.0.0"})
+  public void formatsScriptStatements(String version) throws Throwable {
+    FormatterStep step = KtLintStep.createForScript(version, TestProvisioner.mavenCentral());
+    StepHarness.forStep(step).test("println(1+2)\n", "println(1 + 2)\n");
+  }
+
+  @Test
+  public void ruleEngineReportsRemainingViolations() {
+    FormatterStep step = KtLintStep.create("2.0.0", TestProvisioner.mavenCentral());
+    assertThatThrownBy(() -> step.format("import java.time.*\n\nval today=LocalDate.now()\n", new File("")))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("Wildcard import");
+  }
+
+  @Test
+  public void ruleEngineUsesSourcePathAndFormatsInMemoryText() throws Throwable {
+    FormatterStep step = KtLintStep.createForScript("2.0.0", TestProvisioner.mavenCentral());
+    setFile(".editorconfig").toContent("root = true\n[*.kts]\nindent_size = 2\nend_of_line = crlf\n");
+    setFile("sample.gradle.kts").toContent("println(\"on disk\")\n");
+    var source = rootFolder().toPath().resolve("sample.gradle.kts");
+
+    assertThat(step.format("if (true) {\n    println(1+2)\n}\n", source.toFile()))
+        .isEqualTo("if (true) {\n  println(1 + 2)\n}\n");
+    assertThat(Files.readString(source)).isEqualTo("println(\"on disk\")\n");
   }
 
   @Test

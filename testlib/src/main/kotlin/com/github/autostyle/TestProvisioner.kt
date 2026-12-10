@@ -23,6 +23,8 @@ import org.gradle.api.artifacts.Dependency
 import org.gradle.api.artifacts.ResolveException
 import org.gradle.api.artifacts.dsl.RepositoryHandler
 import org.gradle.api.attributes.Bundling
+import org.gradle.api.attributes.Category
+import org.gradle.api.attributes.LibraryElements
 import org.gradle.api.attributes.Usage
 import org.gradle.api.attributes.java.TargetJvmEnvironment
 import org.gradle.testfixtures.ProjectBuilder
@@ -66,6 +68,9 @@ object TestProvisioner {
                         Bundling.BUNDLING_ATTRIBUTE,
                         project.objects.named(Bundling::class.java, Bundling.EXTERNAL)
                     )
+                    it.attribute(Category.CATEGORY_ATTRIBUTE, project.objects.named(Category::class.java, Category.LIBRARY))
+                    it.attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE,
+                        project.objects.named(LibraryElements::class.java, LibraryElements.JAR))
                     // google-java-format 1.28 pulls guava, which publishes both jre/android
                     // and api/runtime variants. Bundling alone is ambiguous, so pin the
                     // runtime classpath on a standard JVM to select guava's jreRuntimeElements.
